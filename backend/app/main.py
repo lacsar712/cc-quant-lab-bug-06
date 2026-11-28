@@ -335,8 +335,8 @@ async def api_risk_scan():
     if gate:
         return gate
     with get_db() as conn:
-        items = risk_svc.scan_portfolio_risk(conn)
-    return jsonify({"items": items})
+        items, summary = risk_svc.scan_portfolio_risk(conn, with_summary=True)
+    return jsonify({"items": items, "summary": summary})
 
 
 @app.get("/api/pnl/daily")
@@ -396,8 +396,20 @@ async def api_valsw_board():
     return jsonify(_m.dashboard())
 
 
+@app.get("/api/valsw/汇总")
+async def api_valsw_summary():
+    from services import valsw as _m
+    try:
+        return jsonify(_m.summary())
+    except _m.汇总异常 as exc:
+        return jsonify(exc.payload()), 409
+
+
 @app.post("/api/valsw/动作")
 async def api_valsw_action():
     from services import valsw as _m
     body = await request.get_json(force=True, silent=True) or {}
-    return jsonify(_m.commit_action(body))
+    try:
+        return jsonify(_m.commit_action(body))
+    except _m.汇总异常 as exc:
+        return jsonify(exc.payload()), 409

@@ -47,8 +47,35 @@ def check_order_guard(conn, symbol_id: int, offset: str, lots: int, open_lots: i
     return {"ok": True}
 
 
-def scan_portfolio_risk(conn) -> list[dict]:
+def _anomaly_summary(conn) -> dict:
+    """风控摘要必须读含异集，吞异影不得冒充汇总绿。"""
+    from services import valsw as valsw_svc
+
+    anomalies = valsw_svc.scan_anomalies(conn)
+    shadow_chip = valsw_svc.stored_chip(conn)
+    return {
+        "chip": valsw_svc.panel_chip_value(anomalies),
+        "ok": not anomalies,
+        "count": len(anomalies),
+        "first_exception": anomalies[0]["原因"] if anomalies else "",
+        "swallowed_shadow": bool(anomalies) and shadow_chip != valsw_svc.panel_chip_value(anomalies),
+    }
+
+
+def scan_portfolio_risk(conn, with_summary: bool = False):
     alerts = []
+    from services import valsw as valsw_svc
+
+    for a in valsw_svc.scan_anomalies(conn):
+        alerts.append(
+            raise_alert(
+                conn,
+                "拦截",
+                "校验异常",
+                a["原因"],
+                f"回执号 {a['回执号']} 脏成交",
+            )
+        )
     pos = conn.execute(
         "SELECT 品种_id, SUM(手数) lots FROM 仿真仓位 WHERE 状态='持仓' GROUP BY 品种_id"
     ).fetchall()
@@ -73,4 +100,6 @@ def scan_portfolio_risk(conn) -> list[dict]:
             f"组合浮亏 {float_pnl:.2f} 元，请减仓",
         )
         alerts.append(item)
+    if with_summary:
+        return alerts, _anomaly_summary(conn)
     return alerts

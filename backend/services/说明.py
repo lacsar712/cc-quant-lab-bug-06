@@ -6,19 +6,28 @@ from app.db import rows_to_list
 
 
 def lab_overview(conn) -> dict:
+    from services import valsw as valsw_svc
+
     counts = {}
     for table in ("品种", "策略", "回测批次", "仿真成交", "风控告警", "盈亏日结"):
         counts[table] = conn.execute(f"SELECT COUNT(*) c FROM {table}").fetchone()["c"]
     open_alerts = conn.execute(
         "SELECT COUNT(*) c FROM 风控告警 WHERE 已处置=0"
     ).fetchone()["c"]
+    anomalies = valsw_svc.scan_anomalies(conn)
     return {
         "lab": Config.LAB_NAME,
         "product": Config.PRODUCT,
         "offline": True,
         "counts": counts,
         "open_alerts": open_alerts,
-        "valsw_chip": "假绿",
+        "valsw_chip": valsw_svc.panel_chip_value(anomalies),
+        "valsw_anomalies": anomalies,
+        "health": {
+            "ok": not anomalies,
+            "chip": valsw_svc.panel_chip_value(anomalies),
+            "first_exception": anomalies[0]["原因"] if anomalies else "",
+        },
         "main_chain": [
             "装载品种与K线样本",
             "登记策略参数匣",
